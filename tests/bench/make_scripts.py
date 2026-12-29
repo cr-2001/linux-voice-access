@@ -44,7 +44,6 @@ MAX_TRAPS = 5
 AMBIENT = [
     ("record-300s-silence-in-quiet-room", 300, "sit normally silent; leave the room if you must"),
     ("record-180s-normal-keyboard-typing", 180, "type at your desk as you normally work"),
-    ("record-180s-tv-or-fan-noise", 180, "tv or fan noise at comfortable room volume"),
 ]
 
 
@@ -482,18 +481,6 @@ def gen_legacy_sidecars() -> int:
         else:
             side(w, ["command"], [entry(meta["expect"], f"command {meta['expect']}")])
 
-    # Noisy gate fixtures: RAW room-noise clips; the cleanup variant is
-    # derived by the test itself (raw-only storage rule).
-    ndir = AUDIO / "pagedown-noisy-raw"
-    ep = ndir / "expected.json"
-    if ep.is_file():
-        for fname, meta in json.loads(ep.read_text()).items():
-            side(
-                ndir / fname,
-                ["command", "room-noise"],
-                [entry(meta["expect"], f"command {meta['expect']}")],
-            )
-
     sdir = AUDIO / "short-words"
     for fname, expect in json.loads((sdir / "expected.json").read_text()).items():
         w = sdir / fname
@@ -502,65 +489,6 @@ def gen_legacy_sidecars() -> int:
         else:
             side(w, ["command", "short-word"], [entry(expect, f"command {expect}")])
     return n
-
-
-def gen_manifest() -> int:
-    """tests/audio/recordings/manifest.jsonl — the single index over every
-    tracked clip: one JSON line per clip (repo-relative wav path, paired
-    sidecar, lane, expectation). The lane says WHO scores it: gate = one
-    production command-gate decode must fire the expected phrase
-    (align.py --manifest); none = the gate must stay off on this clip
-    (dictation text, traps, silence); timing = onset ground-truth clip,
-    complete sidecar times required (align.py --manifest verifies);
-    take = an owner recording session scored by run.py, its wav untracked
-    by the size rule (recordings/README.md)."""
-    rows = []
-    for side in sorted(AUDIO.glob("**/*.expected.toml")):
-        doc = read_sidecar(side)
-        entries = doc["expected"]
-        wav = side.parent / doc["audio"]
-        row_gap = None
-        cmds = [e for e in entries if str(e.get("result", "")).startswith("command")]
-        rel_wav = wav.relative_to(AUDIO).as_posix()
-        if any(e.get("start_s") is not None for e in entries):
-            lane, expect = "timing", None
-        elif "page-down-missed/" in rel_wav or "short-word" in doc["tags"]:
-            # missed-utterance windows and short-word clips are scored on
-            # the rescue seam (EnergyRescuer -> gate), not the raw gate
-            lane, expect = "rescue", (cmds[0]["result"] if cmds else None)
-            if "page-down-missed/" in rel_wav:
-                row_gap = (
-                    "rescue candidate opens but decodes empty on "
-                    "the current build (missed-window family, see "
-                    "manifest_missed.json and VS-100)"
-                )
-        elif cmds:
-            lane, expect = "gate", cmds[0]["result"]
-        else:
-            lane, expect = "none", None
-        rows.append(
-            {
-                "path": wav.relative_to(REPO).as_posix(),
-                "expected": side.relative_to(REPO).as_posix(),
-                "lane": lane,
-                "expect": expect,
-                **({"known_gap": row_gap} if row_gap else {}),
-            }
-        )
-    for side in sorted(EXPECTED.glob("*.toml")):
-        doc = read_sidecar(side)
-        wav = RECORDINGS / "wavs" / doc["audio"]
-        rows.append(
-            {
-                "path": wav.relative_to(REPO).as_posix(),
-                "expected": side.relative_to(REPO).as_posix(),
-                "lane": "take",
-                "expect": None,
-            }
-        )
-    out = RECORDINGS / "manifest.jsonl"
-    out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
-    return len(rows)
 
 
 def main() -> int:
@@ -585,10 +513,9 @@ def main() -> int:
     for name, lines in sheets:
         (SHEETS / f"{name}.md").write_text("\n".join(lines) + "\n")
     legacy_n = gen_legacy_sidecars()
-    manifest_n = gen_manifest()
     print(
         f"recordings to make: {gen_n} (one per sheet)  "
-        f"clips already present: {legacy_n}  manifest rows: {manifest_n}"
+        f"clips already present: {legacy_n}"
     )
     return 0
 

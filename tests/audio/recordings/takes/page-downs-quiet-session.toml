@@ -1,0 +1,84 @@
+audio = "page-downs-quiet-session.wav"
+sha256 = "0008edfcb7f18a97ec435b498ccb1387d26b9050025bcc94e872e8585348c07f"
+description = "10 quiet-room page-down utterances from the 2026-11-23 23:33 debug session, each padded with 2 s of its own session context, spliced in occurrence order."
+source = "session-20261123T233329/chunk-000.wav"
+
+# gate_g5.wav: session-20261123T233329/chunk-000.wav @ 53.9s, onset 2.00s into block
+[[expected]]
+clip = "gate_g5.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 0.000
+end_s = 5.486
+
+# gate_g7.wav: session-20261123T233329/chunk-000.wav @ 78.2s, onset 2.00s into block
+[[expected]]
+clip = "gate_g7.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 5.486
+end_s = 10.908
+
+# gate_g8.wav: session-20261123T233329/chunk-000.wav @ 88.0s, onset 2.00s into block
+[[expected]]
+clip = "gate_g8.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 10.908
+end_s = 16.458
+
+# gate_g11.wav: session-20261123T233329/chunk-000.wav @ 116.3s, onset 2.00s into block
+[[expected]]
+clip = "gate_g11.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 16.458
+end_s = 21.912
+
+# gate_g12.wav: session-20261123T233329/chunk-000.wav @ 124.2s, onset 2.00s into block
+[[expected]]
+clip = "gate_g12.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 21.912
+end_s = 27.398
+
+# gate_g14.wav: session-20261123T233329/chunk-000.wav @ 143.8s, onset 2.00s into block
+[[expected]]
+clip = "gate_g14.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 27.398
+end_s = 32.916
+
+# gate_g16.wav: session-20261123T233329/chunk-000.wav @ 153.6s, onset 2.00s into block
+[[expected]]
+clip = "gate_g16.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 32.916
+end_s = 38.498
+
+# gate_g23.wav: session-20261123T233329/chunk-000.wav @ 213.0s, onset 2.00s into block
+[[expected]]
+clip = "gate_g23.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 38.498
+end_s = 44.080
+
+# gate_g24.wav: session-20261123T233329/chunk-000.wav @ 217.9s, onset 2.00s into block
+[[expected]]
+clip = "gate_g24.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 44.080
+end_s = 49.470
+
+# gate_g27.wav: session-20261123T233329/chunk-000.wav @ 247.9s, onset 2.00s into block
+[[expected]]
+clip = "gate_g27.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 49.470
+end_s = 55.020

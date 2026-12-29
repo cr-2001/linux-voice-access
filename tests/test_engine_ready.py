@@ -29,6 +29,8 @@ def test_models_dir_precedence(monkeypatch, tmp_path):
     monkeypatch.setenv("LINUX_VOICE_ACCESS_CONFIG", str(cfg))
     monkeypatch.delenv("LINUX_VOICE_ACCESS_MODELS", raising=False)
     monkeypatch.setattr(engines, "CONTAINER_MODELS_DIR", tmp_path / "no-container-copy")
+    real_repo_models = engines.REPO_MODELS_DIR
+    monkeypatch.setattr(engines, "REPO_MODELS_DIR", tmp_path / "no-repo-models")
 
     cfg.write_text('[stt]\nmodels_dir = "/vol/asr-models"\n')
     assert engines.models_dir() == pathlib.Path("/vol/asr-models")
@@ -39,6 +41,14 @@ def test_models_dir_precedence(monkeypatch, tmp_path):
     assert engines.models_dir() == container, (
         "a config root that is not a directory here falls back to the container copy"
     )
+    repo = tmp_path / "repo-models"
+    repo.mkdir()
+    monkeypatch.setattr(engines, "REPO_MODELS_DIR", repo)
+    assert engines.models_dir() == repo, (
+        "a checkout's models/ comes before the container copy: the container "
+        "copy can be partial (gate assets only)"
+    )
+    monkeypatch.setattr(engines, "REPO_MODELS_DIR", tmp_path / "no-repo-models")
     monkeypatch.setattr(engines, "CONTAINER_MODELS_DIR", tmp_path / "no-container-copy")
 
     cfg.write_text('[stt]\nmodels_dir = "~/weights"\n')
@@ -55,6 +65,7 @@ def test_models_dir_precedence(monkeypatch, tmp_path):
     except ValueError as error:
         assert "absolute" in str(error)
 
+    monkeypatch.setattr(engines, "REPO_MODELS_DIR", real_repo_models)
     cfg.write_text("[stt]\n")
     repo_models = engines.models_dir()
     assert repo_models.name == "models"

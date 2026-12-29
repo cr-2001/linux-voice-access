@@ -186,33 +186,20 @@ def find_wav(sidecar: Path, audio_name: str) -> Path:
     raise SystemExit(f"no wav found for {audio_name} (checked wavs/ beside {sidecar})")
 
 
-def rescue_fired(gate, wav: Path):
-    """The RESCUE lane seam, identical to tests/test_rescue.py: the clip
-    framed in silence frames through EnergyRescuer, each candidate decoded
-    and matched by the same production gate - the path quiet short words
-    survive on."""
-    import wave
-    from linux_voice_access.rescue import FRAME_SAMPLES, EnergyRescuer
 
-    with wave.open(str(wav), "rb") as fh:
-        data = fh.readframes(fh.getnframes())
-    n = FRAME_SAMPLES * 2
-    r = EnergyRescuer()
-    fired = None
-    frames = [bytes(n)] * 16 + [data[i : i + n] for i in range(0, len(data), n)] + [bytes(n)] * 4
-    for f in frames:
-        c = r.feed(f)
-        if c is not None:
-            m = gate.matched_map_phrase(gate.routing_text(c.samples))  # candidates carry floats
-            if m and fired is None:
-                fired = m
-    return fired
 
 
 def score_manifest(manifest: Path) -> int:
     """Score every clip the manifest names, from tracked audio only.
-    gate rows must fire their phrase on ONE production command-gate decode
-    (the live map, live match rule), none rows must stay off, timing rows
+
+    One path for every clip: the full production stack - the same
+    LiveSession take the bench runner drives (tests/bench/run.py
+    run_take): denoise, VAD, command gate with its context window,
+    energy rescue, routing, delivery, recorded through the delivery
+    seams. The lane names the EXPECTATION, never a second pipeline:
+    gate rows must fire their phrase through that stack, rescue rows
+    must recover the short word through it, none rows may fire no
+    command through it, timing rows
     must carry complete onset/offset fields, take rows report the
     untracked recording's presence and sha drift. Exit 1 on any failure;
     a missing command gate is NEVER a skip (owner ruling 2026-12-27): the
@@ -223,51 +210,57 @@ def score_manifest(manifest: Path) -> int:
     from linux_voice_access import daemon
     from linux_voice_access.grammar import load_map
     from linux_voice_access.stt.engines import (
+        get_engine,
         load_profile,
-        decode_pcm_int16_to_float,
         models_dir,
     )
 
+    from run import run_take
+
     rows = [json.loads(line) for line in manifest.read_text().splitlines() if line]
     gate_rows = [r for r in rows if r["lane"] in ("gate", "none", "rescue")]
-    gate = (
-        daemon.make_command_gate(load_profile(), load_map(daemon.exec_command_map_path(None)))
-        if gate_rows
-        else None
-    )
-    if gate is None and gate_rows:
-        print(
-            "[manifest] command gate unavailable at the resolved root "
-            f"({models_dir()}) - staging models via scripts/fetch_models.sh"
-        )
-        subprocess.run(["bash", str(REPO / "scripts" / "fetch_models.sh")], check=False)
-        gate = daemon.make_command_gate(
-            load_profile(), load_map(daemon.exec_command_map_path(None))
-        )
+    gate = eng = dbg = cmap = None
+    if gate_rows:
+        from linux_voice_access.debuglog import DebugLog
+
+        profile = load_profile()
+        cmap = load_map(daemon.exec_command_map_path(None))
+        gate = daemon.make_command_gate(profile, cmap)
         if gate is None:
             print(
-                f"[manifest] FAIL: command gate still unavailable at "
-                f"{models_dir()} - fix the resolved models root "
-                f"(LINUX_VOICE_ACCESS_MODELS / [stt].models_dir), never skip"
+                "[manifest] command gate unavailable at the resolved root "
+                f"({models_dir()}) - staging models via scripts/fetch_models.sh"
             )
-            return 1
+            subprocess.run(["bash", str(REPO / "scripts" / "fetch_models.sh")], check=False)
+            gate = daemon.make_command_gate(profile, cmap)
+            if gate is None:
+                print(
+                    f"[manifest] FAIL: command gate still unavailable at "
+                    f"{models_dir()} - fix the resolved models root "
+                    f"(LINUX_VOICE_ACCESS_MODELS / [stt].models_dir), never skip"
+                )
+                return 1
+        eng = get_engine(profile.engine, profile)
+        dbg = DebugLog(enabled=False)
     fails = skipped = 0
     for r in rows:
         side = read_sidecar(REPO / r["expected"])
         wav = REPO / r["path"]
         if r["lane"] in ("gate", "none", "rescue"):
             want = None if r["lane"] == "none" else str(r["expect"]).removeprefix("command ")
-            if r["lane"] == "rescue":
-                fired = rescue_fired(gate, wav)
-            else:
-                clean, _ = production_stream(wav)
-                text = gate.routing_text(decode_pcm_int16_to_float(bytes(clean)))
-                fired = text if text in gate.phrases else None
-            ok = fired == want
+            # One path for every tracked clip: the full production stack -
+            # the same LiveSession take the bench runner drives (denoise,
+            # VAD, gate, rescue, routing, delivery), recorded through the
+            # delivery seams. The lane names the EXPECTATION: gate = the
+            # clip must fire its command, none = no command may fire,
+            # rescue = the energy rescue must recover the word.
+            cmds = run_take(wav, cmap, gate, eng, dbg, quiet=True)["rows"]["commands"]
+            fired = cmds[0] if len(cmds) == 1 else (cmds or None)
+            ok = (not cmds) if want is None else (cmds == [want])
             gap = r.get("known_gap")
             if gap and not ok:
                 ok = True
-                label = f"{r['path']}: KNOWN GAP - {gap} (stays off)"
+                label = f"{r['path']}: KNOWN GAP - {gap} (no matching fire)"
             elif gap and ok:
                 label = f"{r['path']}: fired {fired!r} - known gap now PASSES, drop the marker"
             elif fired:
@@ -286,11 +279,11 @@ def score_manifest(manifest: Path) -> int:
                 if ok
                 else f"{r['path']}: entries without timings {missing}"
             )
-        else:  # take: wav lives outside git (size rule); report presence
+        else:  # take: tracked audio; a missing or drifted wav is a failure
             want_sha = side.get("sha256")
             if not wav.is_file():
-                ok = True
-                label = f"{r['path']}: wav absent (untracked take)"
+                ok = False
+                label = f"{r['path']}: wav missing"
             elif want_sha and (got := hashlib.sha256(wav.read_bytes()).hexdigest()) != want_sha:
                 ok, label = False, f"{r['path']}: sha drift {got[:12]} != {str(want_sha)[:12]}"
             else:

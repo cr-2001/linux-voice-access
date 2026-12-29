@@ -539,51 +539,101 @@ def test_daemon_startup_refuses_a_segmentation_table_whose_short_end_silence_is_
 
 def test_real_sherpa_keeps_an_utterance_continued_after_a_short_breath_as_one_merged_emission():
     """A ~5 s dictation utterance continued by a short phrase after a ~1 s
-    breath (guard_u01.wav + 1.0 s silence + gate_g5.wav) must stay ONE
-    hold-machine emission: held at +short, merged (the breath is inside
-    the long window — proven by is_speech_detected deferring the deadline),
-    emitted ~long after the LAST end, audio a single continuous slice."""
+    breath (guard_u01.wav + 1.0 s silence + the quiet session take's
+    gate_g5.wav utterance, leading context pad trimmed) must stay ONE
+    hold-machine emission through the full production stack: one press, one
+    segment emitted (the breath merged inside the long window), one engine
+    transcription, and the emitted audio one continuous raw slice across
+    the breath - proven from the session's own debug-bus events and the
+    segment WAV it writes."""
+    import json
+
+    from _support import FakeRec, take_utterance, wait_until
+    from linux_voice_access.debuglog import DebugLog
+    from linux_voice_access.session import LiveSession
+
     real_stack()
     root = Path(__file__).resolve().parents[1] / "tests/audio/pagedown"
-    u1, g5 = wav_body(root / "guard_u01.wav"), wav_body(root / "gate_g5.wav")
+    u1 = wav_body(root / "guard_u01.wav")
+    g5 = take_utterance("page-downs-quiet-session", "gate_g5.wav")
     gap = bytes(int(1.0 * SR) * 2)
     stream = u1 + gap + g5 + bytes(int(2.5 * SR) * 2)
-    sv = StreamVad(
-        end_silence_short_s=0.5,
-        end_silence_long_s=1.5,
-        long_after_s=2.0,
-    )
-    sv.reset()
-    fired: list[tuple[int, list[float]]] = []
-    segs_bounds = []
-    for i in range(0, len(stream), 2 * FRAME):
-        segs = sv.feed(stream[i : i + 2 * FRAME])
-        if segs:
-            fired.append((sv._session_sample_position(), segs))
-            segs_bounds += list(sv.bounds_out)
-    assert len(fired) == 1, "real merge: one live emission for the whole chain"
-    if len(fired) != 1:
-        sv.close()
-        return
-    clock, segs = fired[0]
-    b = segs_bounds[0]
-    assert (
-        len(segs_bounds) == 1
-        and abs(b.raw_start - 1.12 * SR) < int(0.35 * SR)
-        and abs(b.raw_end - (len(u1) // 2 + SR + 1.07 * SR)) < int(0.35 * SR)
-    ), "real merge: bounds span first onset .. last true end"
-    assert int(1.2 * SR) <= clock - b.raw_end <= int(2.4 * SR), (
-        "real merge: emitted ~long+lag after the last end (1.2..2.4 s)"
-    )
-    lo, hi = b.padded_start, b.padded_end
-    # head = raw_start - lo: PAD_S with preroll_s=0, the full preroll
-    # back-fill when on. The slice must stay ONE continuous raw span
-    # across the breath however far the head reaches.
-    assert (
-        len(segs) == 1
-        and segs[0] == decode_pcm_int16_to_float(stream[2 * lo : 2 * hi])
-        and hi - lo == (b.raw_end - b.raw_start) + PAD + (b.raw_start - lo)
-    ), "real merge: audio is the continuous raw slice across the breath"
-    sv.close()
+    frames = [stream[i : i + 2 * FRAME] for i in range(0, len(stream), 2 * FRAME)]
+
+    class EchoEngine:
+        def __init__(self) -> None:
+            self.sizes: list[int] = []
+
+        def transcribe(self, source) -> str:
+            self.sizes.append(len(source[1]))
+            return "x"
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp = Path(tmp_dir)
+        dbg = DebugLog(root=tmp / "captures", enabled=True, chunk_s=300)
+        eng = EchoEngine()
+        pastes, emitted = [], []
+        sess = LiveSession(
+            engine=eng,
+            paste=pastes.append,
+            emit=emitted.append,
+            recorder=lambda: FakeRec(frames),
+            stream_vad=lambda: StreamVad(
+                end_silence_short_s=0.5,
+                end_silence_long_s=1.5,
+                long_after_s=2.0,
+            ),
+            dbg=dbg,
+            engine_snapshot={"engine": "stub"},
+        )
+        sess.press()
+        assert wait_until(lambda: eng.sizes, timeout=30.0), (
+            "real merge: the engine received the merged segment"
+        )
+        sess.release()
+        dirs = sorted(entry for entry in (tmp / "captures").iterdir())
+        assert len(dirs) == 1, "real merge: one session dir"
+        events = [
+            json.loads(line)
+            for line in (dirs[0] / "events.jsonl").read_text().splitlines()
+        ]
+        onsets = [e for e in events if e["ev"] == "vad_onset"]
+        offsets = [e for e in events if e["ev"] == "vad_offset"]
+        emits = [e for e in events if e["ev"] == "segment_emit"]
+        assert len(emits) == 1 and len(onsets) == 1, (
+            f"real merge: one emission for the whole chain "
+            f"(onsets={len(onsets)} offsets={len(offsets)} emits={len(emits)})"
+        )
+        if len(emits) != 1:
+            return
+        event = emits[0]
+        assert len(eng.sizes) == 1, "real merge: one engine call for the merged span"
+        assert onsets[0]["sample"] >= int(1.12 * SR) - int(0.35 * SR) and (
+            onsets[0]["sample"] <= int(1.12 * SR) + int(0.35 * SR)
+        ), "real merge: onset at the first utterance"
+        final_end = int(len(u1) // 2 + SR + 1.07 * SR)
+        off = [e for e in offsets if e.get("emitted")]
+        assert off and abs(off[-1]["sample"] - final_end) < int(0.35 * SR), (
+            "real merge: one offset at the LAST true end (the merged tail)"
+        )
+        seg_bytes = _wav_bytes(dirs[0] / event["file"])
+        lo, hi = event["start_sample"], event["end_sample"]
+        assert event["start_sample"] <= onsets[0]["sample"] <= off[-1]["sample"] <= hi, (
+            "real merge: padded emit window brackets the merged speech"
+        )
+        assert (
+            len(seg_bytes) == 2 * (hi - lo) and seg_bytes == stream[2 * lo : 2 * hi]
+        ), (
+            f"real merge: emitted audio is one continuous raw slice across "
+            f"the breath (file={len(seg_bytes) // 2}, window={hi - lo})"
+        )
+        assert pastes and pastes[-1].strip() == "x" and len(pastes) == 1, (
+            f"real merge: one paste for the one emission (pastes={pastes!r})"
+        )
+
+
+def _wav_bytes(path: Path) -> bytes:
+    with wave.open(str(path), "rb") as wav_file:
+        return wav_file.readframes(wav_file.getnframes())
 
 

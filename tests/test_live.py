@@ -730,6 +730,16 @@ def real_stack() -> tuple[bytes, bytes]:
 
 
 def test_real_sherpa_pops_both_corpus_utterances_during_feed_and_flush_returns_the_mid_utterance_tail():
+    """Real corpus utterances through the full production stack: both pop
+    DURING feed while the session is open (no flush or keypress needed),
+    the pop fires ~end_silence after the last word, a shorter
+    end_silence closes sooner, the detection brackets the shipped
+    trim()-oracle audio within one window, and a mid-utterance cut leaves
+    a tail that release drains."""
+    import json
+
+    from linux_voice_access.debuglog import DebugLog
+
     u1, u2 = real_stack()
     sr = SAMPLE_RATE
     frame_n = int(FRAME_S * sr) * 2  # exactly Recorder.next_frame()'s shape
@@ -737,58 +747,126 @@ def test_real_sherpa_pops_both_corpus_utterances_during_feed_and_flush_returns_t
     trail = bytes(int(2.5 * sr) * 2)
     end_sil = 1.5
 
-    def run(sv: StreamVad, data: bytes) -> tuple[list[tuple[int, list[float]]], list[float]]:
-        sv.reset()
-        pops, fed = [], 0
-        for i in range(0, len(data), frame_n):
-            fr = data[i : i + frame_n]
-            fed += len(fr) // 2
-            pops.extend((fed, seg) for seg in sv.feed(fr))
-        return pops, sv.flush()
+    class EchoEngine:
+        def __init__(self) -> None:
+            self.sizes: list[int] = []
 
-    stream = u1 + gap + u2 + trail
-    sv = StreamVad(end_silence_long_s=end_sil)
-    pops, tail = run(sv, stream)
-    assert len(pops) == 2 and not tail, (
-        "real sherpa: both corpus utterances pop DURING feed (no flush/keypress)"
-    )
-    if len(pops) != 2:
-        return
-    u1_end = len(u1) // 2
-    u2_end = (len(u1) + len(gap) + len(u2)) // 2
-    lo_s, hi_s = (end_sil - 0.6) * sr, (end_sil + 0.6) * sr
-    assert all(lo_s <= p[0] - e <= hi_s for p, e in zip(pops, (u1_end, u2_end), strict=True)), (
-        "real sherpa: end-of-speech pop fires ~end_silence after the last word"
-    )
-    base = Vad()
-    corpus = Path(__file__).resolve().parents[1] / "tests" / "audio" / "corpus"
-    offs = (0, (len(u1) + len(gap)) // 2)  # each wav's stream-absolute sample 0
-    for (_fed_at, seg), wav_name, wav_bytes, off in zip(
-        pops, ("u01.wav", "u02.wav"), (u1, u2), offs, strict=True
-    ):
-        trimmed = base.trim(corpus / wav_name)
-        live_at = stream.find(encode_float_to_pcm_int16(seg[:WINDOW])) // 2
-        trim_at = off + wav_bytes.find(encode_float_to_pcm_int16(trimmed[:WINDOW])) // 2
-        assert (
-            live_at >= 0
-            and trim_at >= 0
-            and live_at <= trim_at + WINDOW
-            and live_at + len(seg) >= trim_at + len(trimmed) - WINDOW
-        ), (
-            f"real sherpa: live segment brackets trim()'s audio within one "
-            f"detection window ({wav_name})"
+        def transcribe(self, source) -> str:
+            self.sizes.append(len(source[1]))
+            return "x"
+
+    def frames_of(data: bytes) -> list[bytes]:
+        return [data[i : i + frame_n] for i in range(0, len(data), frame_n)]
+
+    def session(data: bytes, end_long: float, tmp: Path | None = None):
+        eng = EchoEngine()
+        pastes: list[str] = []
+        rec = FakeRec(frames_of(data))
+        sess = LiveSession(
+            engine=eng,
+            paste=pastes.append,
+            emit=lambda _state: None,
+            end_silence_long_s=end_long,
+            recorder=lambda: rec,
+            dbg=DebugLog(root=tmp / "captures", enabled=True, chunk_s=300)
+            if tmp is not None
+            else DebugLog(enabled=False),
         )
-    fast_pops, _ = run(StreamVad(end_silence_long_s=0.8), stream)
-    assert len(fast_pops) == 2 and fast_pops[0][0] <= pops[0][0] - int(0.6 * sr), (
-        "real sherpa: shorter end_silence closes the first segment sooner"
+        sess.press()
+        return sess, eng, pastes, rec
+
+    # Both utterances pop during feed; the debug bus brackets each one at
+    # ~end_silence after its last word, at the shipped window.
+    stream = u1 + gap + u2 + trail
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp = Path(tmp_dir)
+        sess, eng, pastes, rec = session(stream, end_sil, tmp)
+        assert wait_until(lambda: len(pastes) >= 2, timeout=30.0), (
+            "real sherpa: both corpus utterances pop DURING feed (no flush/keypress)"
+        )
+        assert wait_until(rec.idle, timeout=10.0), (
+            "the whole stream was captured before the pops landed: the pop is "
+            "the detector's close, not a reader stall"
+        )
+        assert eng.sizes and all(size >= int(0.5 * sr) for size in eng.sizes[:2])
+        sess.release()
+        dirs = sorted(entry for entry in (tmp / "captures").iterdir())
+        events = [
+            json.loads(line)
+            for line in (dirs[0] / "events.jsonl").read_text().splitlines()
+        ]
+        onsets = [e["sample"] for e in events if e["ev"] == "vad_onset"]
+        offs = [e["sample"] for e in events if e["ev"] == "vad_offset" and e["emitted"]]
+        assert len(onsets) == 2 and len(offs) == 2, "two bracketed utterances on the bus"
+        u1_end, u2_end = len(u1) // 2, (len(u1) + len(gap) + len(u2)) // 2
+        for off, end in zip(offs, (u1_end, u2_end), strict=True):
+            # the bus reports the detected word end; the corpus wavs end
+            # with their speech, so the offset sits at the stream position
+            # of that wav's end within the detector's window.
+            assert abs(off - end) <= int(0.25 * sr), (
+                f"real sherpa: offset {off} at the true end {end}"
+            )
+        ems = [e for e in events if e["ev"] == "segment_emit"]
+        assert len(ems) == 2, "two segment emissions on the bus"
+        base = Vad()
+        corpus = Path(__file__).resolve().parents[1] / "tests" / "audio" / "corpus"
+        offs_abs = (0, (len(u1) + len(gap)) // 2)  # each wav's stream position
+        for event, wav_name, wav_bytes, base_off in zip(
+            ems, ("u01.wav", "u02.wav"), (u1, u2), offs_abs, strict=True
+        ):
+            trimmed = base.trim(corpus / wav_name)
+            trim_at = base_off + wav_bytes.find(encode_float_to_pcm_int16(trimmed[:WINDOW])) // 2
+            assert (
+                event["start_sample"] <= trim_at + WINDOW
+                and event["end_sample"] >= trim_at + len(trimmed) - WINDOW
+            ), (
+                f"real sherpa: live segment brackets trim()'s audio within one "
+                f"detection window ({wav_name})"
+            )
+
+    # A shorter end_silence closes SOONER: with 1.6 s of trailing silence
+    # the 0.8 setting has already pasted during the session, while the
+    # shipped 1.5 setting holds the same utterance open through only
+    # 1.0 s (next leg).
+    only_short = u1 + bytes(int(1.6 * sr) * 2)
+    sess, eng, pastes, rec = session(only_short, 0.8)
+    assert wait_until(lambda: bool(pastes), timeout=10.0), (
+        "real sherpa: end_silence 0.8 pops inside 1.6 s of silence where "
+        "the shipped 1.5 s still holds the utterance open"
     )
-    pops3, tail3 = run(sv, u1 + gap + u2[: int(2.5 * sr) * 2])
-    assert len(pops3) == 1 and len(tail3) >= int(1.3 * sr), (
+    sess.release()
+
+    # The shipped setting with only 1.0 s of silence: nothing pops
+    # during the session, and release drains the still-open tail.
+    only_short = u1 + bytes(int(1.0 * sr) * 2)
+    sess, eng, pastes, rec = session(only_short, end_sil)
+    assert wait_until(rec.idle, timeout=10.0), "every captured frame streamed"
+    assert not wait_until(lambda: bool(pastes), timeout=1.0), (
+        "real sherpa: no pop before end_silence has passed — fire ~end_silence "
+        "after the last word, not sooner"
+    )
+    sess.release()
+    assert len(pastes) == 1 and eng.sizes[-1] >= int(4.5 * sr), (
+        "real sherpa: release flush returns the still-open utterance as the tail"
+    )
+
+    # Mid-utterance cut: u1 pops during the session, the truncated u2
+    # leaves a tail that release pastes (>= 1.3 s of speech).
+    cut = u1 + gap + u2[: int(2.5 * sr) * 2]
+    sess, eng, pastes, rec = session(cut, end_sil)
+    assert wait_until(lambda: len(pastes) == 1, timeout=30.0), (
+        "real sherpa: the first utterance pops during the cut stream"
+    )
+    sess.release()
+    assert len(pastes) == 2 and eng.sizes[-1] >= int(1.3 * sr), (
         "real sherpa: flush returns the mid-utterance tail"
     )
-    assert len(run(sv, u2 + trail)[0]) == 1, (
-        "real sherpa: reused instance pops again after reset() (daemon shares one)"
+    # A fresh session pops again: the daemon reuses one VAD across presses.
+    sess, eng, pastes, rec = session(u2 + trail, end_sil)
+    assert wait_until(lambda: bool(pastes), timeout=30.0), (
+        "real sherpa: a new session pops after the previous ones tore down"
     )
+    sess.release()
 
 
 def test_a_corpus_utterance_pastes_while_the_session_is_still_open_with_the_real_vad():

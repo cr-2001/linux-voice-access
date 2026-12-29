@@ -173,7 +173,14 @@ class Recorder:
 
 
 def run_take(
-    wav: Path, cmap, gate, eng, dbg, frame_samples: int = FRAME, rescue_floor_s: float | None = None
+    wav: Path,
+    cmap,
+    gate,
+    eng,
+    dbg,
+    frame_samples: int = FRAME,
+    rescue_floor_s: float | None = None,
+    quiet: bool = False,
 ) -> dict:
     events.seed(events.RouterModeChanged())  # fresh session: mode at daemon startup
     deliver = daemon.make_deliver(
@@ -220,7 +227,7 @@ def run_take(
         sess.release()  # synchronous drain: the tail lands before return
     events.drain()  # the pump dispatches off the pipeline threads: finish the take
     recorder.dispose()
-    if logs:
+    if logs and not quiet:
         for line in logs:
             print(f"       [session] {line}")
     return {

@@ -4,7 +4,7 @@ title: 'File KDE bug: KWin reconfigure wipes Alt+Tab focus chain (Plasma 6.5)'
 status: To Do
 assignee: []
 created_date: '2026-11-27T00:11:00Z'
-updated_date: '2026-12-13T08:37:00Z'
+updated_date: '2026-12-29T00:43:00Z'
 labels:
   - upstream
   - identity
@@ -49,3 +49,9 @@ Report body essentials:
 <!-- AC:BEGIN -->
 - [ ] #1 report filed at bugs.kde.org (product kwin) and the report URL recorded on this card
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+FIX SHAPE (2026-12-29 analysis): ~2-6 line diff in src/window.cpp. Recommended: extend setOnActivities' own unchanged-list guard (:3207 idiom) to cover the updateActivities(false) call at :3214 (hoisted 'changed' bool + if). Fallback A: inside updateActivities, touch focusChain MakeFirst (:3251) only when the recomputed effective list differs. Fallback B: compare before setOnActivities in applyWindowRules (:4429) — weakest, caller-specific. Sibling proof the early-return is the house style: setDesktops no-op re-apply early-returns unchanged (:4427/:713-717). Include ~30-line kwin autotest: build chain, reconfigure, assert order unchanged. Do NOT bundle the activateNextWindow perturbation (:4444-4447) or the unproven flash. STRONGEST ANTI-'WONTFIX' ARGUMENT: slotReconfigure is KWin's own consumer path for KDEPlatformTheme refreshFonts (workspace.cpp:247-252) and the [Xwayland] kwinrc watcher (options.cpp:91-92) - intended-reset semantics would mean a system font change officially scrambles Alt+Tab order; no maintainer designs that. CAVEAT before filing: all file:line refs pinned to v6.5.0; re-verify the code shape against current kwin master (may already be fixed in 6.6) and re-run the qdbus repro on the current Plasma build first. Optional strengthening probe: confirm System Settings -> Window Rules -> Apply lands on the same path (mainstream trigger). Fix surface only affects report quality: production is already zero-reconfigure (docs/research/kwin-finegrained-load.md section 8 protocol).
+<!-- SECTION:NOTES:END -->

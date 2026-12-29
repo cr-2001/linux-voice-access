@@ -1,0 +1,117 @@
+audio = "page-downs-noisy-session.wav"
+sha256 = "5a1d78be7e76cc4646439dac9c25de2412e85901efb5c9e2cb222a2589a91fd6"
+description = "14 room-noise page-down utterances (all owner-confirmed page-downs) from the 2026-11-24 03:51 debug session, padded and spliced the same way."
+source = "session-20261124T035131/chunk-000.wav"
+
+# n00.wav: session-20261124T035131/chunk-000.wav @ 34.9s, onset 2.00s into block
+[[expected]]
+clip = "n00.wav"
+onset_s = 2.0
+known_gap = "noisy 'page down' decodes as a near-tie ('page down' 86.5 vs 'paste that' 85.9 gate confidence) and fires 'paste that' on real pipeline slices; no resident model hears this clip reliably (parakeet 0.6b: 'Here's the') - owner ruling VS-132: documented model gap, no software fix; this row goes red when a build fires 'page down'"
+result = "command page down"
+start_s = 0.000
+end_s = 5.680
+
+# n01.wav: session-20261124T035131/chunk-000.wav @ 81.1s, onset 2.00s into block
+[[expected]]
+clip = "n01.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 5.680
+end_s = 11.360
+
+# n02.wav: session-20261124T035131/chunk-000.wav @ 90.4s, onset 2.00s into block
+[[expected]]
+clip = "n02.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 11.360
+end_s = 16.720
+
+# n03.wav: session-20261124T035131/chunk-000.wav @ 97.6s, onset 2.00s into block
+[[expected]]
+clip = "n03.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 16.720
+end_s = 22.140
+
+# n04.wav: session-20261124T035131/chunk-000.wav @ 102.5s, onset 2.00s into block
+[[expected]]
+clip = "n04.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 22.140
+end_s = 27.590
+
+# n05.wav: session-20261124T035131/chunk-000.wav @ 108.5s, onset 2.00s into block
+[[expected]]
+clip = "n05.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 27.590
+end_s = 33.240
+
+# n06.wav: session-20261124T035131/chunk-000.wav @ 124.1s, onset 2.00s into block
+[[expected]]
+clip = "n06.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 33.240
+end_s = 38.950
+
+# n07.wav: session-20261124T035131/chunk-000.wav @ 133.5s, onset 2.00s into block
+[[expected]]
+clip = "n07.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 38.950
+end_s = 44.600
+
+# n08.wav: session-20261124T035131/chunk-000.wav @ 144.4s, onset 2.00s into block
+[[expected]]
+clip = "n08.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 44.600
+end_s = 50.280
+
+# n09.wav: session-20261124T035131/chunk-000.wav @ 159.2s, onset 2.00s into block
+[[expected]]
+clip = "n09.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 50.280
+end_s = 55.930
+
+# n10.wav: session-20261124T035131/chunk-000.wav @ 167.0s, onset 2.00s into block
+[[expected]]
+clip = "n10.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 55.930
+end_s = 61.480
+
+# n11.wav: session-20261124T035131/chunk-000.wav @ 188.0s, onset 2.00s into block
+[[expected]]
+clip = "n11.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 61.480
+end_s = 67.160
+
+# n12.wav: session-20261124T035131/chunk-000.wav @ 211.5s, onset 2.00s into block
+[[expected]]
+clip = "n12.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 67.160
+end_s = 72.580
+
+# n13.wav: session-20261124T035131/chunk-000.wav @ 227.8s, onset 2.00s into block
+[[expected]]
+clip = "n13.wav"
+onset_s = 2.0
+result = "command page down"
+start_s = 72.580
+end_s = 78.190

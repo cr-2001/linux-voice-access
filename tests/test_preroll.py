@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 import sys
 import tempfile
+import threading
 import types
 import wave
 from pathlib import Path
@@ -453,15 +454,31 @@ def _trim_bare_word(s16: bytes) -> tuple[bytes, int] | None:
 
 def test_real_bare_words_from_the_pagedown_fixtures_open_segments_at_the_shipped_floor_with_full_preroll_front():
     """The owner complaint, end to end: bare words derived in-memory from
-    the quiet pagedown fixtures must each produce a segment at the
-    shipped values (floor 0.10, threshold 0.3, preroll 1.0) — and the
-    segment audio must contain the word's RMS onset with the full
-    preroll in front (transcribable front). Expected passes follow the
-    bench's split table, not a wish: gate files whose word gap the noise
-    gate destroyed skip with the bench citation."""
+    the blocks of the quiet session take (the spliced
+    page-downs-quiet-session.wav, 2 s of session context each side, read
+    via the sidecar) plus the two dictation guard clips must each open a
+    segment through the full
+    production stack (LiveSession press -> real StreamVad at the shipped
+    values, floor 0.10 / threshold 0.3 / preroll 1.0 -> engine) — and the
+    segment the session emits must contain the word's RMS onset with the
+    full preroll in front (transcribable front), proven from the session's
+    own debug-bus events and the engine's received audio. Expected passes
+    follow the bench's split table, not a wish: gate files whose word gap
+    the noise gate destroyed skip with the bench citation."""
+    import json
+
+    from _support import FakeRec, take_block, take_clips, wait_until
+    from linux_voice_access.debuglog import DebugLog
+    from linux_voice_access.session import LiveSession
+
     real_stack()
-    sv = StreamVad(threshold=THRESHOLD, min_speech_duration=FLOOR, preroll_s=PREROLL_S)
-    wavs = sorted(FIXDIR.glob("gate_*.wav")) + sorted(FIXDIR.glob("guard_u*.wav"))
+    take_name = "page-downs-quiet-session"
+    bodies: dict[str, bytes] = {
+        clip: take_block(take_name, clip) for clip in take_clips(take_name)
+    }
+    for guard_wav in sorted(FIXDIR.glob("guard_u*.wav")):
+        with wave.open(str(guard_wav), "rb") as fh:
+            bodies[guard_wav.name] = fh.readframes(fh.getnframes())
     # Honest expectations (tests/bench/results/vad-preroll-2026-11-24.md):
     # must = words the local rule verifiably trims AND the bench
     # detected at every floor down to 0.10 (g5/g16/g23 tails = "down")
@@ -473,54 +490,103 @@ def test_real_bare_words_from_the_pagedown_fixtures_open_segments_at_the_shipped
     must = {"gate_g5.wav", "gate_g16.wav", "gate_g23.wav", "guard_u01.wav", "guard_u02.wav"}
     n_trimmed = 0
     passed: set[str] = set()
-    for w in wavs:
-        with wave.open(str(w), "rb") as fh:
-            body = fh.readframes(fh.getnframes())
-        trimmed = _trim_bare_word(body)
+    for name in sorted(bodies):
+        trimmed = _trim_bare_word(bodies[name])
         if trimmed is None:
-            if w.name in must:
-                raise AssertionError(f"{w.name}: bare word derivable (must)")
+            if name in must:
+                raise AssertionError(f"{name}: bare word derivable (must)")
             print(
-                f"SKIP {w.name}: local simplified rule finds no "
+                f"SKIP {name}: local simplified rule finds no "
                 "word gap (bench skip class; the bench's "
                 "fallback-dip machinery is not rebuilt here)"
             )
             continue
         n_trimmed += 1
         stream, onset_abs = trimmed
-        stream += b"\x00\x00" * int(1.8 * SR)  # trailing silence closes it
-        segs: list[tuple[list[float] | None, SegmentBounds]] = []
-        sv.reset()
-        for i in range(0, len(stream), 2 * FRAME):
-            audios = sv.feed(stream[i : i + 2 * FRAME])
-            segs += list(zip(audios, sv.bounds_out, strict=True))
-        pre = len(sv.bounds_out)
-        sv.flush()
-        segs += [(None, b) for b in sv.bounds_out[pre:]]
-        ok = False
-        for audio, b in segs:
-            if (
-                b.padded_start <= onset_abs
-                and b.padded_end >= onset_abs + int(0.10 * SR)
-                and abs(b.raw_start - onset_abs) <= 8 * WINDOW
-                and b.padded_start <= b.raw_start - PREROLL_N + 8 * WINDOW
-                and b.preroll_applied > 0
-                and (audio is None or len(audio) == b.padded_end - b.padded_start)
-            ):
-                ok = True
-                break
-        if not ok and w.name not in must:
+        stream += b"\x00\x00" * int(2.5 * SR)  # trailing silence closes it
+        frames = [stream[i : i + 2 * FRAME] for i in range(0, len(stream), 2 * FRAME)]
+
+        class EchoEngine:
+            def __init__(self) -> None:
+                self.sources: list[list[float]] = []
+
+            def transcribe(self, source) -> str:
+                self.sources.append(source[1])
+                return "x"
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp = Path(tmp_dir)
+            dbg = DebugLog(root=tmp / "captures", enabled=True, chunk_s=300)
+            eng = EchoEngine()
+            pastes, logs = [], []
+            rec = FakeRec(frames)
+            sess = LiveSession(
+                engine=eng,
+                paste=pastes.append,
+                emit=lambda _state: None,
+                recorder=lambda rec=rec: rec,
+                stream_vad=lambda: StreamVad(
+                    threshold=THRESHOLD, min_speech_duration=FLOOR, preroll_s=PREROLL_S
+                ),
+                log=logs.append,
+                dbg=dbg,
+                engine_snapshot={"engine": "stub"},
+            )
+            sess.press()
+            # The fake mic streams faster than wall time: everything the
+            # session can open within this stream is opened once the frames
+            # are consumed, plus a short grace for the worker lane. A word
+            # the production VAD never opens (bench skip class) therefore
+            # reports SKIP in milliseconds, not on a wall-clock budget.
+            assert wait_until(rec.idle, timeout=20.0), f"{name}: stream not captured"
+            drained = wait_until(lambda engine=eng: bool(engine.sources), timeout=0.75)
+            sess.release()
+            # Join the reader: FakeRec keeps returning empty frames until
+            # its thread ends, and the next take must not share the stream.
+            assert wait_until(
+                lambda: not any(
+                    thread.name.startswith("linux_voice_access")
+                    for thread in threading.enumerate()
+                ),
+                timeout=10.0,
+            ), f"{name}: session reader thread stranded after release"
+            ok = False
+            why = "the full stack opened no segment"
+            if drained:
+                dirs = sorted(entry for entry in (tmp / "captures").iterdir())
+                events = [
+                    json.loads(line)
+                    for line in (dirs[0] / "events.jsonl").read_text().splitlines()
+                ]
+                onsets = [e for e in events if e["ev"] == "vad_onset"]
+                emits = [e for e in events if e["ev"] == "segment_emit"]
+                assert onsets and emits, f"{name}: debug bus recorded onset+emit"
+                onset = min(e["sample"] for e in onsets)
+                event = min(emits, key=lambda cand: abs(cand["start_sample"] - onset_abs))
+                source = eng.sources[emits.index(event)]
+                ok = (
+                    event["start_sample"] <= onset_abs
+                    and event["end_sample"] >= onset_abs + int(0.10 * SR)
+                    and abs(onset - onset_abs) <= 8 * WINDOW
+                    and event["start_sample"] <= onset - PREROLL_N + 8 * WINDOW
+                    and len(source) == event["end_sample"] - event["start_sample"]
+                )
+                why = (
+                    f"onset={onset} (want ~{onset_abs}), emit "
+                    f"[{event['start_sample']}..{event['end_sample']}], "
+                    f"engine got {len(source)} samples"
+                )
+        if not ok and name not in must:
             print(
-                f"SKIP {w.name}: split opened nothing — sub-threshold "
-                "energy the gate left behind (bench skip-table class)"
+                f"SKIP {name}: split opened nothing — {why} "
+                "(bench skip-table class)"
             )
             continue
-        assert ok, f"{w.name}: bare word opened at floor {FLOOR} with preroll front"
+        assert ok, f"{name}: bare word opened at floor {FLOOR} with preroll front: {why}"
         if ok:
-            passed.add(w.name)
+            passed.add(name)
     assert must <= passed, (
         f"the {len(must)} must-words (bench-detected at every floor) "
         f"all opened at floor {FLOOR}; trims derived: {n_trimmed}, "
         f"opened: {len(passed)}"
     )
-    sv.close()

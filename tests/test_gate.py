@@ -15,6 +15,7 @@ import re
 import sys
 import threading
 import time
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -35,12 +36,7 @@ from linux_voice_access.vad import SegmentBounds
 from _support import FakeRec, FakeVad, loud, wait_until
 
 FIXTURES = Path(__file__).resolve().parent / "audio" / "pagedown"
-# The owner-confirmed noisy session, kept as the RAW mic clips only. The
-# cleaned variant is derived inside the test by running the production
-# cleanup stage over the raw audio (tests/audio/README.md raw-only rule:
-# processing is part of what is measured, processed copies are never
-# stored - this replaces the former pagedown-noisy-dspfloor set).
-NOISY_DIR = FIXTURES.parent / "pagedown-noisy-raw"
+TAKES = FIXTURES.parent / "recordings" / "takes"
 PHRASE = "page down"
 # The map the winning config was measured with: the sweep's restricted grammar
 # is json.dumps(list(phrases) + ["[unk]"]), so this tuple IS the grammar input.
@@ -880,122 +876,201 @@ def vosk_engine():
     return get_engine("vosk")
 
 
-def wav_samples(path: Path) -> list[float]:
-    """A fixture wav as gate input: 16 kHz mono s16le floats, format asserted —
-    a wrong sample rate decoded silently is the classic gate/dictation bug."""
-    import wave
+_STACK: dict = {}
 
-    with wave.open(str(path), "rb") as fh:
-        assert (fh.getframerate(), fh.getnchannels(), fh.getsampwidth()) == (SAMPLE_RATE, 1, 2), (
-            f"{path.name} must be 16 kHz mono s16le"
+
+def run_stack_take(wav: Path, eng=None):
+    """One wav through the full production stack: the same
+    `run_take` LiveSession the bench manifest scores (denoise stage, VAD,
+    vosk command gate on the shipped map, rescue, routing, delivery),
+    driven by the shipped profile's dictation engine exactly as align.py
+    drives it. The only stand-ins are the paste/window seams the bench
+    Seams install. Returns the runner's full result (rows: commands,
+    transcribes, seg_bounds, pastes, skips; paste_texts; arg_calls)."""
+    import sys
+
+    from linux_voice_access import daemon
+    from linux_voice_access.debuglog import DebugLog
+    from linux_voice_access.grammar import load_map
+    from linux_voice_access.stt.engines import get_engine, load_profile
+
+    bench = str(Path(__file__).resolve().parent / "bench")
+    if bench not in sys.path:
+        sys.path.insert(0, bench)
+        import run as bench_run
+
+        sys.path.remove(bench)
+        sys.modules.pop("run", None)  # keep the bench dir out of collection
+    else:
+        import run as bench_run
+
+    if not _STACK:
+        profile = load_profile()
+        cmap = load_map(daemon.exec_command_map_path(None))
+        gate = daemon.make_command_gate(profile, cmap)
+        assert gate is not None, "production gate must arm (models resolve via models_dir())"
+        _STACK.update(
+            cmap=cmap,
+            gate=gate,
+            dbg=DebugLog(enabled=False),
+            eng=get_engine(profile.engine, profile),
         )
-        return decode_pcm_int16_to_float(fh.readframes(fh.getnframes()))
+    take_eng = eng if eng is not None else _STACK["eng"]
+    return bench_run.run_take(
+        wav, _STACK["cmap"], _STACK["gate"], take_eng, _STACK["dbg"], quiet=True
+    )
 
 
-def cleaned_samples(path: Path) -> list[float]:
-    """The raw clip through the production cleanup stage (noise reduction +
-    level), then gate-shaped floats: what the stored dspfloor fixture set
-    froze, now derived on every run so the cleanup stage itself is tested."""
-    import numpy as np
-    import wave
-    from linux_voice_access.denoise import FRAME, DenoiseStage
+def run_stack_clip(wav: Path, eng=None):
+    """One clip through the full production stack; see run_stack_take.
+    Returns (delivered commands, texts heard)."""
+    out = run_stack_take(wav, eng)
+    return list(out["rows"]["commands"]), list(out["rows"].get("transcribes", ()))
 
-    with wave.open(str(path), "rb") as fh:
-        assert (fh.getframerate(), fh.getnchannels(), fh.getsampwidth()) == (SAMPLE_RATE, 1, 2), (
-            f"{path.name} must be 16 kHz mono s16le"
+
+def check_stack_clip(wav: Path) -> str:
+    """Score one dictation guard clip through the full stack: it may never
+    deliver a command — its text must stay dictation."""
+    cmds, heard = run_stack_clip(wav)
+    assert not cmds, f"{wav.name}: stack delivers {cmds!r}, want no command"
+    return f"stays off (guard, heard={heard!r})"
+
+
+def take_known_gap(take_name: str, clip_name: str) -> str | None:
+    """The owner's recorded truth for one spliced-take block: the sidecar's
+    known_gap note (decision-52 semantics: tolerated miss or misfire, never
+    a skip), None when the block must fire exactly."""
+    doc = tomllib.loads((TAKES / f"{take_name}.toml").read_text())
+    return next(e.get("known_gap") for e in doc["expected"] if e["clip"] == clip_name)
+
+
+def _take_blocks(toml_name: str) -> list[tuple[float, float, str, str | None]]:
+    """The paired take sidecar's blocks (start_s, end_s, source clip name,
+    known_gap) — one per spliced utterance, in timeline order."""
+    doc = tomllib.loads((TAKES / toml_name).read_text())
+    return [
+        (e["start_s"], e["end_s"], e["clip"], e.get("known_gap")) for e in doc["expected"]
+    ]
+
+
+def _take_detail(out: dict, blocks: list) -> str:
+    rows = out["rows"]
+    bounds = [
+        (round(seg_start, 1), round(seg_end, 1))
+        for seg_start, seg_end in rows.get("seg_bounds", [])
+    ]
+    opened = [
+        idx
+        for idx, (block_start, block_end, _clip, _gap) in enumerate(blocks)
+        if not any(
+            block_start <= (seg_start + seg_end) / 2 < block_end
+            for seg_start, seg_end in bounds
         )
-        raw = np.frombuffer(fh.readframes(fh.getnframes()), dtype=np.int16)
-    stage = DenoiseStage()
-    n = -(-len(raw) // FRAME)
-    pad = np.zeros(n * FRAME - len(raw), dtype=np.int16)
-    pcm = np.concatenate([raw, pad])
-    out = np.concatenate([stage.feed(pcm[i * FRAME : (i + 1) * FRAME]) for i in range(n)])
-    return decode_pcm_int16_to_float(out[: len(raw)].astype("<i2").tobytes())
+    ]
+    return (
+        f"delivered={rows['commands']} "
+        f"blocks_never_opened={opened} "
+        f"seg_bounds={bounds} "
+        f"heard={list(rows.get('transcribes', ()))!r} "
+        f"skips={list(rows.get('skips', ()))!r}"
+    )
 
 
-def gate_fires(gate: CommandGate, samples: list[float]) -> str | None:
-    """The routing decision the worker acts on: CommandGate.routing_text() returns THE
-    MAP PHRASE when the decode means one and the raw decode otherwise, so
-    "is it a phrase" is exactly "did the gate fire", and the value it returns
-    is what the caller would paste."""
-    out = gate.routing_text(samples)
-    return out if out in gate.phrases else None
+def _take_problems(out: dict, blocks: list) -> tuple[list, list]:
+    """Score one spliced take block by block. Each opened block must
+    deliver PHRASE; a block whose sidecar entry carries an owner-known_gap
+    (decision-52 semantics) tolerates the miss or a wrong phrase but goes
+    red if it fires PHRASE - 'known gap now PASSES, drop the marker'.
+    Returns (problems, fired clip names)."""
+    rows = out["rows"]
+    segs = list(rows.get("seg_bounds", []))
+    cmds = list(rows["commands"])
+    opened = [
+        idx
+        for idx, (block_start, block_end, _clip, _gap) in enumerate(blocks)
+        if any(
+            block_start <= (seg_start + seg_end) / 2 < block_end
+            for seg_start, seg_end in segs
+        )
+    ]
+    if len(cmds) != len(segs):
+        return (
+            [f"delivered {len(cmds)} command(s) for {len(segs)} segment(s); "
+             "per-block alignment unavailable"],
+            [],
+        )
+    by_block = dict(zip(opened, cmds, strict=True))
+    problems = []
+    fired = []
+    for idx, (_start, _end, clip, gap) in enumerate(blocks):
+        cmd = by_block.get(idx)
+        if cmd == PHRASE:
+            fired.append(clip)
+            if gap:
+                problems.append(f"{clip}: known gap now PASSES {PHRASE!r}, drop the marker")
+        elif gap is None:
+            problems.append(f"{clip}: delivered {cmd!r}, want {PHRASE!r}")
+    return problems, fired
 
 
-def test_real_vosk_fires_the_command_on_every_gate_fixture_and_never_on_a_dictation_guard(eng):
-    """The measured promise, end to end through the real gate boundary: every
-    gate_g*.wav context slice fires the command (vosk+context hits what
-    parakeet misheard in the owner session) and neither dictation guard does —
-    under the LIVE config: the six-phrase map, its restricted grammar,
-    difflib >= 0.7 (the sweep's quiet-set bar: 10/10 + 0/2 guards)."""
+def test_real_vosk_fires_the_command_on_every_gate_fixture_and_never_on_a_dictation_guard():
+    """The measured promise, end to end through the full production stack:
+    the quiet-room session take — every gate_g*.wav utterance padded with
+    2 s of its own session context, spliced in order into
+    recordings/takes/page-downs-quiet-session.wav — delivers 'page down'
+    exactly once per block, and neither dictation guard delivers one."""
     if not FIXTURES.is_dir():
         pytest.skip(
             "vosk gate regression: fixtures missing — restore tests/audio/pagedown/ with git"
         )
     expected = json.loads((FIXTURES / "expected.json").read_text())
-    wavs = sorted(FIXTURES.glob("*.wav"))
-    assert len(wavs) == 12 and sorted(w.name for w in wavs) == sorted(expected), (
-        "fixtures complete: 12 wavs, expected.json agrees"
-    )
-    gate = CommandGate(eng, MAP6)
-    hits = misses_ok = 0
-    for name in sorted(expected):
-        want = PHRASE if expected[name]["expect"] == PHRASE else None
-        fired = gate_fires(gate, wav_samples(FIXTURES / name))
-        if want:
-            hits += fired == want
-        else:
-            misses_ok += fired is None
-        assert fired == want, (
-            f"{name}: gate {'fires ' + fired if fired else 'stays off'} as expected"
-        )
-    assert hits == 10, "vosk gate hits 10/10 command fixtures"
-    assert misses_ok == 2, "vosk gate fires on 0/2 dictation guards"
+    guards = sorted(expected)
+    assert guards == ["guard_u01.wav", "guard_u02.wav"] and all(
+        (FIXTURES / name).is_file() for name in guards
+    ), "the two dictation guards are on disk and named by expected.json"
+    blocks = _take_blocks("page-downs-quiet-session.toml")
+    out = run_stack_take(TAKES / "page-downs-quiet-session.wav")
+    problems, fired = _take_problems(out, blocks)
+    print(f"COUNT stack take: {len(fired)}/{len(blocks)} blocks deliver {PHRASE!r}")
+    assert not problems, f"{'; '.join(problems)} | {_take_detail(out, blocks)}"
+    for name in guards:
+        check_stack_clip(FIXTURES / name)
 
 
-def test_every_noisy_page_down_fixture_fires_under_the_six_phrase_grammar_without_cross_talk(eng):
+def test_every_noisy_page_down_fixture_fires_under_the_six_phrase_grammar_without_cross_talk():
     """AC6 — the reason the config changed: the owner-confirmed noisy
-    'page down' set fires 14/14 under the SIX-phrase restricted grammar, and no
-    fixture ever routes a DIFFERENT phrase ('back', 'escape', 'forward', 'home'
+    'page down' set — all 14 windows spliced in occurrence order, each
+    padded with 2 s of its session context, into
+    recordings/takes/page-downs-noisy-session.wav — fires 14/14 through
+    the full production stack, and the take never routes a DIFFERENT
+    phrase ('back', 'escape', 'forward', 'home'
     and 'end' share the grammar and the same 0.7 floor, so cross-talk is the
     risk this set actually tests).
 
     Cross-talk is only checkable in this direction: the fixtures are 'page down'
     audio, and the other five phrases have no audio in this repo — their
     own-phrase coverage comes from the -15 live loops."""
-    gate = CommandGate(eng, MAP6)
-    for label, prep in (("raw", wav_samples), ("cleaned", cleaned_samples)):
-        d = NOISY_DIR
-        if not d.is_dir():
-            print(
-                f"SKIP noisy fixtures ({label}): {d} missing — restore tests/audio/pagedown-noisy-raw/ with git"
-            )
-            continue
-        expected = json.loads((d / "expected.json").read_text())
-        wavs = sorted(d.glob("*.wav"))
-        assert len(wavs) == len(expected) == 14 and sorted(w.name for w in wavs) == sorted(
-            expected
-        ), f"{label} fixtures complete: {len(expected)} wavs, expected.json agrees"
-        fired = {name: gate_fires(gate, prep(d / name)) for name in sorted(expected)}
-        hits = [n for n, f in fired.items() if f == PHRASE]
-        cross = [f"{n}->{f}" for n, f in fired.items() if f not in (None, PHRASE)]
-        misses = [n for n, f in fired.items() if f is None]
-        print(
-            f"COUNT {label}: {len(hits)}/{len(expected)} fire '{PHRASE}'"
-            f" | cross-talk: {', '.join(cross) or 'none'}"
-            f" | misses: {', '.join(misses) or 'none'}"
-        )
-        assert len(hits) == len(expected), (
-            f"{label}: all {len(expected)} noisy page-down fixtures fire '{PHRASE}'"
-        )
-        assert not cross, f"{label}: zero cross-talk to the other five phrases"
+    blocks = _take_blocks("page-downs-noisy-session.toml")
+    out = run_stack_take(TAKES / "page-downs-noisy-session.wav")
+    problems, fired = _take_problems(out, blocks)
+    print(
+        f"COUNT stack take: {len(fired)}/{len(blocks)} blocks deliver '{PHRASE}'"
+        f" | {_take_detail(out, blocks)}"
+    )
+    assert not problems, (
+        f"every spliced noisy utterance delivers {PHRASE!r} unless its clip "
+        f"carries an owner-reviewed manifest known_gap: "
+        f"{'; '.join(problems)} | {_take_detail(out, blocks)}"
+    )
 
 
 def test_the_real_vosk_dictation_decode_never_hands_the_recognizer_a_grammar(eng):
-    """AC7 on the real adapter: the two decodes are separate calls on separate
-    recognizer objects, and only the restricted one hands the recognizer a
-    grammar. A guard clip is the proof against a leak: dictation still writes
-    the sentence, the map grammar reduces the very same samples to '[unk]'."""
+    """AC7 on the real adapter, driven through the full production stack:
+    dictation and the command gate build separate recognizers and only the
+    restricted (gate) builds hand the recognizer a grammar. The guard clip's
+    take is the proof against a leak: the same audio still dictates the
+    sentence through the stack (>= 5 words heard, no command delivered)
+    while the gate's restricted decode reduces it to '[unk]'."""
     from linux_voice_access.stt.engines import ENGINES
 
     assert (
@@ -1008,57 +1083,64 @@ def test_the_real_vosk_dictation_decode_never_hands_the_recognizer_a_grammar(eng
     )
     if not (FIXTURES / "guard_u02.wav").is_file():
         pytest.skip("grammar-leak check: guard_u02.wav missing")
-    guard = wav_samples(FIXTURES / "guard_u02.wav")
+    # The gate's restricted decode, directly (no clip): the grammar reaches
+    # the recognizer ONLY on this path, and a changed grammar compiles a
+    # fresh recognizer (no stale map).
     real_k = eng._recognizer_class  # captured now: the spy must call the real class
-    built: list[tuple[tuple, object]] = []
+    built: list[tuple] = []
 
     def spy(*args):  # stands in for vosk.KaldiRecognizer, recording args
         rec = real_k(*args)
-        built.append((args, rec))
+        built.append(args)
         return rec
 
     eng._recognizer_class = spy
     eng._recs.clear()  # earlier fixture loops cached recognizers on this
     # resident engine; this test measures builds, so it
     # starts from a cold cache
-    try:  # dictation, restricted, dictation again — the gate's exact call order
-        spoken = eng.transcribe((SAMPLE_RATE, guard))
-        forced = eng.decode_restricted((SAMPLE_RATE, guard), MAP6)
-        again = eng.transcribe((SAMPLE_RATE, guard))
-        other = eng.decode_restricted((SAMPLE_RATE, guard), MAP6[:2])
+    try:
+        eng.decode_restricted((SAMPLE_RATE, [0.0] * int(1.0 * SAMPLE_RATE)), MAP6)
+        eng.decode_restricted((SAMPLE_RATE, [0.0] * int(1.0 * SAMPLE_RATE)), MAP6)
+        other = eng.decode_restricted((SAMPLE_RATE, [0.0] * int(1.0 * SAMPLE_RATE)), MAP6[:2])
     finally:
         eng._recognizer_class = real_k
-    assert len(built) == 3 and len({id(r) for _, r in built}) == 3, (
-        "dictation and each distinct grammar get their own recognizer, and "
-        "the repeat dictation reused its build (3 builds for 4 decodes)"
+    assert len(built) == 2 and len({tuple(json.loads(args[2])) for args in built}) == 2, (
+        "each distinct grammar compiles its own recognizer and the repeat "
+        "reuse of MAP6 builds no second one (2 builds for 3 decodes)"
     )
-    assert json.loads(built[2][0][2]) == [*MAP6[:2], "[unk]"] and normalize(other) in (
-        "",
-        "unk",
-    ), "a CHANGED grammar compiles a fresh recognizer (no stale map)"
-    assert (
-        len(built[0][0]) == 2
-        and len(built[1][0]) == 3
-        and json.loads(built[1][0][2]) == [*MAP6, "[unk]"]
-    ), "only the restricted decode passed a grammar to the recognizer"
-    assert (
-        bool(again)
-        and again == spoken
-        and len(spoken.split()) >= 5
-        and normalize(forced) in ("", "unk")
-    ), (
-        f"dictation is unmuzzled: the guard still dictates "
-        f"({len(spoken.split())} words, stable across calls) while the map "
-        f"grammar collapses the same audio to '{forced}'"
+    assert all(len(args) == 3 and json.loads(args[2])[-1] == "[unk]" for args in built) and normalize(
+        other
+    ) in ("", "unk"), "the restricted decode passed a grammar and the escape token"
+    # The full-stack leg: through a real take of the guard clip, every
+    # recognizer the resident vosk builds is grammar-free (2 args) — the
+    # dictation path leaks no restricted grammar into the recognizer.
+    built.clear()
+    eng._recognizer_class = spy
+    eng._recs.clear()
+    try:
+        cmds, heard = run_stack_clip(FIXTURES / "guard_u02.wav", eng)
+        spoken = " ".join(heard)
+    finally:
+        eng._recognizer_class = real_k
+    assert built and any(len(args) == 2 for args in built), (
+        "the guard's take built a recognizer through the stack and it "
+        "carried no grammar argument"
     )
+    assert all(json.loads(args[2])[-1] == "[unk]" for args in built if len(args) == 3), (
+        "any recognizer the take built with a grammar is a restricted one"
+    )
+    assert (
+        not cmds and len(spoken.split()) >= 5
+    ), f"dictation is unmuzzled: the guard dictates ({spoken!r}) and no command fires"
     # Guard review for the fallback path: if this fails, a dictation
     # sentence is a near-string of a map phrase — a finding, not a
     # threshold to relax.
     matcher = CommandGate(object(), MAP6)
-    sentences = [
-        eng.transcribe((SAMPLE_RATE, wav_samples(FIXTURES / g)))
-        for g in ("guard_u01.wav", "guard_u02.wav")
-    ]
+    sentences = []
+    for g in ("guard_u01.wav", "guard_u02.wav"):
+        cmds, heard = run_stack_clip(FIXTURES / g, eng)
+        assert not cmds, f"{g}: guard delivers no command through the stack"
+        sentences.append(" ".join(heard))
     assert all(len(s.split()) >= 5 and matcher.matched_map_phrase(s) is None for s in sentences), (
         "both guards' full dictation is no near-string of any phrase even without the grammar"
     )

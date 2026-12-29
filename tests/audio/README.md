@@ -14,7 +14,7 @@ the committed clips are canonical — restore them with git, not by rebuild.
 | Authored/extraction clips with expectations | **tracked** | `corpus/`, `pagedown*/`, `short-words/`, `recordings/baseline-*/` |
 | **Processed/cleaned audio** | **NEVER** | cleanup (denoise + level) is part of what tests measure - always derived at test time from the raw clip, never stored |
 | Organic sessions | **never** | `debug-captures/` (privacy: everything heard, not just commands; plus GB scale) |
-| New recording takes (VS-95) | outside git for size; checksummed in paired files | `recordings/wavs/` |
+| New recording takes (VS-95) | **tracked** (owner ruling 2026-12-29); sha256 checked in paired files | `recordings/wavs/` |
 | Derived artifacts (paired `.toml` files, expected.json answer keys, scoreboards) | tracked | anywhere under `tests/` |
 
 ## Layout
@@ -28,7 +28,7 @@ pagedown/ pagedown-noisy-raw/
 short-words/                rescue-lane recovery clips + silence control
 recordings/                 VS-95 material (see recordings/README.md)
   sheets/                   generated printable recording scripts
-  wavs/                     owner takes - NOT tracked
+  wavs/                     owner takes - tracked
   expected/                 paired .toml files for the owner's takes
   texts/  main_commands.txt generator inputs
 ```

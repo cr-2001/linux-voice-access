@@ -112,6 +112,7 @@ def test_local_overlay_merges_over_the_base_file_table_by_table(tmp_path, monkey
     base = tmp_path / "linux-voice-access.toml"
     local = tmp_path / "linux-voice-access.local.toml"
     monkeypatch.setattr(engines, "CONTAINER_MODELS_DIR", tmp_path / "no-container-copy")
+    monkeypatch.setattr(engines, "REPO_MODELS_DIR", tmp_path / "no-repo-models")
     old_env = os.environ.pop("LINUX_VOICE_ACCESS_CONFIG", None)
     old_models = os.environ.pop("LINUX_VOICE_ACCESS_MODELS", None)
     try:

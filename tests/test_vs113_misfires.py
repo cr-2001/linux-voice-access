@@ -17,7 +17,7 @@ from linux_voice_access.session import LiveSession
 import reactivex as rx
 from linux_voice_access.debuglog import open_line_writer
 from linux_voice_access.grammar import normalize
-from linux_voice_access.rescue import FRAME_SAMPLES, EnergyRescuer
+from linux_voice_access.rescue import FRAME_SAMPLES
 from linux_voice_access.stt.engines import decode_pcm_int16_to_float
 from linux_voice_access.vad import SegmentBounds
 
@@ -215,12 +215,16 @@ def test_the_production_rescuer_replays_every_recorded_burst_window_sample_exact
     for name in SESSIONS:
         session_dir = FIXROOT / name
         truth = parse_session(session_dir)
-        rescuer = EnergyRescuer(min_snr_db=8.0, speech_mode_s=2.0)
-        closed = set()
-        for frame in wav_frames(session_dir / "chunk-000.wav"):
-            cand = rescuer.feed(frame)
-            if cand is not None:
-                closed.add((cand.start_sample, cand.stop_sample))
+        frames = wav_frames(session_dir / "chunk-000.wav")
+        # The session's own rescue lane (same EnergyRescuer, same clock): a
+        # silent scripted VAD so nothing vetoes, and the recorded chunk's
+        # frames feed the reader exactly as the daemon's mic did.
+        parts = run_replay(frames, {}, set())
+        closed = {
+            (fields["start_sample"], fields["stop_sample"])
+            for name, fields in parts["spy"].events
+            if name == "rescue_burst"
+        }
         for window in truth["bursts"]:
             assert window in closed, f"{name}: recorded burst {window} not replayed"
         assert truth["fired"], f"{name}: no fired windows parsed"

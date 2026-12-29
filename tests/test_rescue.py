@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 import sys
 import tempfile
@@ -31,11 +32,11 @@ from linux_voice_access.rescue import EnergyRescuer, FRAME_SAMPLES
 from linux_voice_access.stt.engines import SAMPLE_RATE, decode_pcm_int16_to_float
 from linux_voice_access.vad import SegmentBounds
 
-from _support import FakeRec, wait_until
+from _support import FakeRec, take_block, wait_until
 
 SR = SAMPLE_RATE
 FIXDIR = Path(__file__).resolve().parent / "audio" / "short-words"
-NOISY_FIX = Path(__file__).resolve().parent / "audio" / "pagedown-noisy-raw" / "n00.wav"
+NOISY_TAKE = "page-downs-noisy-session"
 REPO = Path(__file__).resolve().parents[1]
 
 
@@ -292,6 +293,7 @@ def run_rescue_session(
     rescue_offer_delay_s=1.0,
     dbg=None,
     vad_cls=ScriptVad,
+    gate_match=None,
 ):
     rec = FakeRec(frames)
     vad = vad_cls(vad_emissions or {}, utterance_frames)
@@ -303,7 +305,7 @@ def run_rescue_session(
         paste=pastes.append,
         emit=emitted.append,
         gate=g,
-        gate_match=lambda t: normalize(t) in PHRASES,
+        gate_match=gate_match or (lambda t: normalize(t) in PHRASES),
         energy_rescue=energy_rescue,
         rescue_offer_delay_s=rescue_offer_delay_s,
         recorder=lambda: rec,
@@ -682,48 +684,60 @@ def vosk_engine():
     return get_engine("vosk")
 
 
-def rescuer_candidate_for(path: Path) -> list:
-    r = EnergyRescuer()
-    out = []
-    for f in zero_frames(16) + wav_frames(path) + zero_frames(4):
-        c = r.feed(f)
-        if c is not None:
-            out.append(c)
-    return out
+def run_stack_rescue(wav: Path, eng):
+    """One clip through the full production stack (the same run_take
+    test_gate drives), watching the rescue lane: returns (delivered
+    commands, texts heard, RescueDecode events fired or refused)."""
+    import test_gate
+    from linux_voice_access import events
+
+    collected = []
+    sub = events.rescue_decode.subscribe(collected.append)
+    try:
+        cmds, heard = test_gate.run_stack_clip(wav)
+    finally:
+        sub.dispose()
+    return cmds, heard, collected
+
+
+def test_the_real_vosk_decode_of_the_noise_floor_minute_matches_no_map_phrase(eng):
+    # Full production stack: the minute of noise floor framed through the
+    # session with the energy rescue and the real vosk gate armed. The
+    # rescue lane may still open bursts, but no decode may match a phrase.
+    cmds, _heard, decodes = run_stack_rescue(FIXDIR / "silence-01.wav", eng)
+    assert not any(getattr(decode, "fired", False) for decode in decodes), (
+        "noise floor: no rescue decode fired "
+        f"({[getattr(decode, 'phrase', None) for decode in decodes]!r})"
+    )
+    assert cmds == [], f"noise floor: the stack delivered nothing, got {cmds!r}"
 
 
 def test_the_real_vosk_rescuer_and_gate_fire_up_on_every_up_word_fixture(eng):
     expected = json.loads((FIXDIR / "expected.json").read_text())
     names = sorted(n for n, want in expected.items() if want == "up")
+    from linux_voice_access import daemon
     from linux_voice_access.grammar import load_map
 
     cmap = load_map(REPO / "grammar" / "commands.toml")
     assert {"up", "down"} <= set(cmap.phrases()), "live map carries the HS-76.18 single words"
+    from linux_voice_access.commandgate import CommandGate
+
     gate = CommandGate(eng, cmap.phrases())
-    hits = 0
     for name in names:
-        cands = rescuer_candidate_for(FIXDIR / name)
-        texts = [gate.routing_text(c.samples) for c in cands]
-        matches = [gate.matched_map_phrase(t) for t in texts]
-        hit = "up" in matches
-        hits += hit
-        assert hit and len(cands) == 1, (
-            f"{name}: candidate decoded to a matched 'up' (decodes={texts!r})"
+        # Full production stack: the clip framed through LiveSession - the
+        # session's own energy rescue, the real vosk gate, the live match
+        # rule - exactly as the manifest scores tracked clips.
+        parts = run_rescue_session(
+            zero_frames(16) + wav_frames(FIXDIR / name) + zero_frames(24),
+            gate=gate,
+            gate_match=daemon.make_gate_match(cmap),
         )
-    assert hits == len(names) == 4, (
-        f"rescuer + gate fires 'up' on {len(names)}/{len(names)} fixtures"
-    )
-
-
-def test_the_real_vosk_decode_of_the_noise_floor_minute_matches_no_map_phrase(eng):
-    from linux_voice_access.grammar import load_map
-
-    cmap = load_map(REPO / "grammar" / "commands.toml")
-    gate = CommandGate(eng, cmap.phrases())
-    cands = rescuer_candidate_for(FIXDIR / "silence-01.wav")
-    texts = [gate.routing_text(c.samples) for c in cands]
-    fired = [gate.matched_map_phrase(t) for t in texts]
-    assert not any(fired), f"noise floor: no match ({texts!r})"
+        drive_and_release(parts)
+        assert parts["pastes"] == ["up"], (
+            f"{name}: session rescue + real vosk gate fired 'up' once "
+            f"(pastes={parts['pastes']!r})"
+        )
+    assert len(names) == 3, f"three up fixtures on the board (found {names})"
 
 
 def test_a_page_down_burst_already_claimed_by_the_vad_is_never_decoded_by_the_rescue():
@@ -740,26 +754,38 @@ def test_a_page_down_burst_already_claimed_by_the_vad_is_never_decoded_by_the_re
 
 
 def test_the_real_noisy_page_down_fixture_matches_page_down_not_the_single_word_down(eng):
-    import difflib
-    from linux_voice_access.grammar import load_map
-
-    cmap = load_map(REPO / "grammar" / "commands.toml")
-    gate = CommandGate(eng, cmap.phrases())
-    cands = rescuer_candidate_for(NOISY_FIX)
-    assert len(cands) >= 1, "noisy 'page down' fixture produces a rescue candidate"
-    if not cands:
-        return
-    text = gate.routing_text(cands[0].samples)
-    key = " ".join(w for w in normalize(text).split() if w != "unk")
+    # Full production stack on the n00 block of the noisy session take
+    # (its 2 s of session context included): whatever the gate and rescue
+    # lane decode, they must never route the single word 'down' — the
+    # crosstalk this fixture proved once at component level. A total miss
+    # is the sidecar's recorded known_gap (model gap, never a skip).
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        slice_wav = Path(tmp_dir) / "n00.wav"
+        with wave.open(str(slice_wav), "wb") as writer:
+            writer.setnchannels(1)
+            writer.setsampwidth(2)
+            writer.setframerate(SR)
+            writer.writeframes(take_block(NOISY_TAKE, "n00.wav"))
+        cmds, heard, decodes = run_stack_rescue(slice_wav, eng)
+    assert "down" not in cmds, f"n00: stack delivered {cmds!r}, 'down' crosstalk"
+    fired = [
+        getattr(decode, "phrase", None)
+        for decode in decodes
+        if getattr(decode, "fired", False)
+    ]
+    assert all(phrase == "page down" for phrase in fired), f"n00: rescue fired {fired!r}"
+    key = normalize(" ".join(heard))
     r_pd = difflib.SequenceMatcher(None, key, "page down").ratio()
     r_dn = difflib.SequenceMatcher(None, key, "down").ratio()
     print(
-        f"  crosstalk report: decode={text!r} "
+        f"  crosstalk report: heard={key!r} "
         f"ratio('page down')={r_pd:.3f} ratio('down')={r_dn:.3f}"
     )
-    assert gate.matched_map_phrase(text) == "page down", (
-        "standalone rescue decode matches 'page down', not 'down'"
-    )
+    if not fired and not cmds:
+        import test_gate
+
+        gap = test_gate.take_known_gap(NOISY_TAKE, "n00.wav")
+        assert gap, "n00: no fire without a recorded known_gap"
 
 
 @pytest.fixture

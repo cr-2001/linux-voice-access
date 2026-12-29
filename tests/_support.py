@@ -1,4 +1,5 @@
-"""Shared unit-suite helpers: wait_until(), loud(), and the doubles.
+"""Shared unit-suite helpers: wait_until(), loud(), the doubles, and the
+spliced-take slicers.
 
 Import with `from _support import wait_until, loud, FakeRec, FakeVad`; nothing
 here pulls the numpy-backed engine registry at import time. Assertions live in
@@ -9,6 +10,7 @@ from __future__ import annotations
 
 import array
 import time
+from pathlib import Path
 
 
 def wait_until(pred, timeout: float = 5.0, poll: float = 0.005) -> bool:
@@ -119,3 +121,49 @@ class FakeVad:
 
     def close(self) -> None:
         self.closes += 1
+
+
+TAKES = Path(__file__).resolve().parent / "audio" / "recordings" / "takes"
+
+
+def take_clips(take_name: str) -> list[str]:
+    """The spliced take's block source-clip names in timeline order, read
+    from its paired sidecar (tests/audio/recordings/takes/)."""
+    import tomllib
+
+    doc = tomllib.loads((TAKES / f"{take_name}.toml").read_text())
+    return [block["clip"] for block in doc["expected"]]
+
+
+def take_block(take_name: str, clip_name: str) -> bytes:
+    """One utterance block of a spliced take WAV as raw s16 mono bytes:
+    the sidecar's block window, so the utterance carries its 2 s of
+    session context on each side."""
+    import tomllib
+    import wave
+
+    doc = tomllib.loads((TAKES / f"{take_name}.toml").read_text())
+    block = next(e for e in doc["expected"] if e["clip"] == clip_name)
+    with wave.open(str(TAKES / f"{take_name}.wav"), "rb") as reader:
+        assert reader.getnchannels() == 1 and reader.getsampwidth() == 2, (
+            f"{take_name}: s16 mono"
+        )
+        start = int(block["start_s"] * reader.getframerate())
+        end = int(block["end_s"] * reader.getframerate())
+        reader.setpos(start)
+        return reader.readframes(end - start)
+
+
+def take_utterance(take_name: str, clip_name: str) -> bytes:
+    """One utterance of a spliced take as raw s16 mono bytes, starting at
+    the sidecar's onset_s (the leading session-context pad trimmed off,
+    the trailing pad kept): speech-first audio for chains that must not
+    add silence."""
+    import tomllib
+    import wave
+
+    doc = tomllib.loads((TAKES / f"{take_name}.toml").read_text())
+    block = next(e for e in doc["expected"] if e["clip"] == clip_name)
+    with wave.open(str(TAKES / f"{take_name}.wav"), "rb") as reader:
+        onset_bytes = int(block["onset_s"] * reader.getframerate()) * reader.getsampwidth()
+    return take_block(take_name, clip_name)[onset_bytes:]

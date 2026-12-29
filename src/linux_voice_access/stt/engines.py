@@ -53,6 +53,37 @@ Source = str | Path | tuple[int, list[float]]
 CONTAINER_MODELS_DIR = Path("/offload/linux-voice-access/models")
 
 
+def _find_repo_models() -> Path | None:
+    """The checkout's models/ dir: the nearest ancestor of this package
+    that carries a pyproject.toml (the package location, not the cwd,
+    decides, so the answer is stable from any working directory)."""
+    for ancestor in Path(__file__).resolve().parents:
+        if (ancestor / "pyproject.toml").is_file():
+            return ancestor / "models"
+    return None
+
+
+#: Used when the higher-precedence roots are not directories here. A
+#: checkout's models/ is complete; the container copy can be partial
+#: (gate assets only), so the checkout is tried first.
+REPO_MODELS_DIR: Path | None = _find_repo_models()
+
+
+def _configured_models_dir() -> Path | None:
+    """[stt].models_dir from linux-voice-access.toml, ~-expanded; a value
+    that is not an absolute path is a config error and raises."""
+    configured = load_table("stt").get("models_dir")
+    if configured is None:
+        return None
+    expanded = Path(str(configured)).expanduser()
+    if not expanded.is_absolute():
+        raise ValueError(
+            f"linux-voice-access.toml [stt].models_dir must be an absolute "
+            f"path (or start with ~): {configured!r}"
+        )
+    return expanded
+
+
 def models_dir() -> Path:
     """Root holding models/ and cache/ — the single resolver.
 
@@ -60,39 +91,30 @@ def models_dir() -> Path:
     override — VM guests and CI pass it as a flag; people use the config
     key below); else [stt].models_dir in linux-voice-access.toml (the
     user-facing knob: point it at a data volume); else, when running from a
-    git checkout, <repo>/models (the checkout is the nearest ancestor of
-    this package that carries a pyproject.toml — the package location, not
-    the cwd, decides, so the answer is stable from any working directory);
-    else the packaged-install dir $XDG_DATA_HOME/linux-voice-access/models
-    ($XDG_DATA_HOME defaulting to ~/.local/share). A resolved root that is
-    not a directory here falls back to the container model copy at
-    /offload/linux-voice-access/models when that exists, so a host-specific
-    config path never hides the models from a containerized run.
-    Read-only: resolving never creates anything. A [stt].models_dir that is
-    not an absolute path (after ~-expansion) is a config error and raises."""
+    git checkout, <repo>/models; else the packaged-install dir
+    $XDG_DATA_HOME/linux-voice-access/models ($XDG_DATA_HOME defaulting to
+    ~/.local/share). A resolved root that is not a directory here falls
+    back to the checkout's models/ and then to the container model copy at
+    /offload/linux-voice-access/models, whichever exists, so a
+    host-specific config path never hides the models from a containerized
+    run. Read-only: resolving never creates anything. A [stt].models_dir
+    that is not an absolute path (after ~-expansion) is a config error and
+    raises."""
     env = os.environ.get("LINUX_VOICE_ACCESS_MODELS")
     if env:
         return Path(env)
-    configured = load_table("stt").get("models_dir")
-    if configured is not None:
-        expanded = Path(str(configured)).expanduser()
-        if not expanded.is_absolute():
-            raise ValueError(
-                f"linux-voice-access.toml [stt].models_dir must be an absolute "
-                f"path (or start with ~): {configured!r}"
-            )
-    else:
-        expanded = None
-        for ancestor in Path(__file__).resolve().parents:
-            if (ancestor / "pyproject.toml").is_file():
-                expanded = ancestor / "models"
-                break
-        if expanded is None:
-            xdg_data = os.environ.get("XDG_DATA_HOME", "")
-            base = Path(xdg_data) if os.path.isabs(xdg_data) else Path.home() / ".local" / "share"
-            expanded = base / "linux-voice-access" / "models"
-    if not expanded.is_dir() and CONTAINER_MODELS_DIR.is_dir():
-        return CONTAINER_MODELS_DIR
+    expanded = _configured_models_dir()
+    if expanded is None:
+        expanded = REPO_MODELS_DIR
+    if expanded is None:
+        xdg_data = os.environ.get("XDG_DATA_HOME", "")
+        base = Path(xdg_data) if os.path.isabs(xdg_data) else Path.home() / ".local" / "share"
+        expanded = base / "linux-voice-access" / "models"
+    if expanded.is_dir():
+        return expanded
+    for fallback in (REPO_MODELS_DIR, CONTAINER_MODELS_DIR):
+        if fallback is not None and fallback.is_dir():
+            return fallback
     return expanded
 
 
